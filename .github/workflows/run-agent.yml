@@ -1,1 +1,117 @@
 
+name: FreeCloud OpenCode Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Task for MiniMax OpenCode"
+        required: true
+        type: string
+      project_branch:
+        description: "Private project branch to work from"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freecloud-agent-${{ inputs.project_branch }}
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout runner
+        uses: actions/checkout@v4
+
+      - name: Checkout private project
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.PROJECT_REPO }}
+          token: ${{ secrets.PROJECT_REPO_TOKEN }}
+          ref: ${{ inputs.project_branch }}
+          path: project
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install OpenCode
+        run: |
+          curl -fsSL https://opencode.ai/v2/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          opencode --version
+
+      - name: Configure NVIDIA MiniMax
+        working-directory: project
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          cat > opencode.json <<'EOF'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "model": "nvidia/minimax-m3.1-flash",
+            "providers": {
+              "nvidia": {
+                "name": "NVIDIA",
+                "env": ["NVIDIA_API_KEY"],
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {
+                  "baseURL": "https://integrate.api.nvidia.com/v1"
+                },
+                "models": {
+                  "minimax-m3.1-flash": {
+                    "name": "MiniMax M3.1 Flash",
+                    "modelID": "minimaxai/minimax-m3.1-flash"
+                  }
+                }
+              }
+            }
+          }
+          EOF
+
+      - name: Create task branch
+        working-directory: project
+        run: |
+          git switch -c "agent/task-${GITHUB_RUN_ID}"
+
+      - name: Run autonomous coding task
+        working-directory: project
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          TASK: ${{ inputs.task }}
+        run: |
+          opencode run \
+            --auto \
+            --model nvidia/minimax-m3.1-flash \
+            "$TASK"
+
+      - name: Save completed work
+        working-directory: project
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_REPO_TOKEN }}
+        run: |
+          git config user.name "FreeCloud Agent"
+          git config user.email "freecloud-agent@users.noreply.github.com"
+
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes produced."
+            exit 0
+          fi
+
+          git add -A
+          git commit -m "AI: complete autonomous coding task"
+
+          gh auth setup-git
+          git push origin "agent/task-${GITHUB_RUN_ID}"
+
+      - name: Report completion
+        if: always()
+        run: |
+          echo "Task execution status: ${{ job.status }}"
+          echo "Run ID: $GITHUB_RUN_ID"
+
