@@ -24,6 +24,7 @@ concurrency:
 jobs:
   agent:
     runs-on: ubuntu-latest
+    environment: NVIDIA
     timeout-minutes: 350
 
     steps:
