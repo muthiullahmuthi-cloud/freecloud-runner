@@ -8,8 +8,9 @@ on:
         description: "Task for MiniMax OpenCode"
         required: true
         type: string
+
       project_branch:
-        description: "Private project branch to work from"
+        description: "Private project branch"
         required: true
         default: "main"
         type: string
@@ -17,14 +18,14 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: freecloud-agent-${{ inputs.project_branch }}
-  cancel-in-progress: false
-
 jobs:
   agent:
-    runs-on: ubuntu-latest
+    name: Run MiniMax coding agent
+
+    # IMPORTANT: Your three secrets are stored here.
     environment: NVIDIA
+
+    runs-on: ubuntu-latest
     timeout-minutes: 350
 
     steps:
@@ -43,16 +44,14 @@ jobs:
 
       - name: Install OpenCode
         run: |
-          curl -fsSL https://opencode.ai/v2/install | bash
-          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          npm install --global @opencode/cli
           opencode --version
 
       - name: Configure NVIDIA MiniMax
-        working-directory: project
-        env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: |
-          cat > opencode.json <<'EOF'
+          mkdir -p "$HOME/.config/opencode"
+
+          cat > "$HOME/.config/opencode/opencode.json" <<'EOF'
           {
             "$schema": "https://opencode.ai/config.json",
             "model": "nvidia/minimax-m3.1-flash",
@@ -77,27 +76,32 @@ jobs:
 
       - name: Create task branch
         working-directory: project
+        env:
+          RUN_ID: ${{ github.run_id }}
         run: |
-          git switch -c "agent/task-${GITHUB_RUN_ID}"
+          git switch -c "agent/task-${RUN_ID}"
 
-      - name: Run autonomous coding task
+      - name: Run MiniMax OpenCode
         working-directory: project
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           TASK: ${{ inputs.task }}
         run: |
           opencode run \
+            --standalone \
             --auto \
             --model nvidia/minimax-m3.1-flash \
             "$TASK"
 
-      - name: Save completed work
+      - name: Commit and push results
         working-directory: project
         env:
           GH_TOKEN: ${{ secrets.PROJECT_REPO_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           git config user.name "FreeCloud Agent"
-          git config user.email "freecloud-agent@users.noreply.github.com"
+          git config user.email \
+            "freecloud-agent@users.noreply.github.com"
 
           if [ -z "$(git status --porcelain)" ]; then
             echo "No changes produced."
@@ -105,14 +109,13 @@ jobs:
           fi
 
           git add -A
-          git commit -m "AI: complete autonomous coding task"
+          git commit -m "AI: autonomous task ${RUN_ID}"
 
           gh auth setup-git
-          git push origin "agent/task-${GITHUB_RUN_ID}"
+          git push origin "agent/task-${RUN_ID}"
 
-      - name: Report completion
+      - name: Report result
         if: always()
         run: |
-          echo "Task execution status: ${{ job.status }}"
-          echo "Run ID: $GITHUB_RUN_ID"
-
+          echo "Workflow status: ${{ job.status }}"
+          echo "Run ID: ${{ github.run_id }}"
