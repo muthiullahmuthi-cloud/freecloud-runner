@@ -31,6 +31,49 @@ jobs:
     steps:
       - name: Checkout runner
         uses: actions/checkout@v4
+        
+      - name: Diagnose private repository access
+        env:
+          TEST_TOKEN: ${{ secrets.FC_PROJECT_REPO_TOKEN }}
+          TEST_REPO: ${{ secrets.FC_PROJECT_REPO }}
+        run: |
+          set -eu
+
+          if [ -z "$TEST_TOKEN" ]; then
+            echo "::error::Token is empty"
+            exit 1
+          fi
+
+          if [ -z "$TEST_REPO" ]; then
+            echo "::error::Repository name is empty"
+            exit 1
+          fi
+
+          echo "Testing repository: $TEST_REPO"
+
+          HTTP_STATUS=$(curl -sS \
+            -o "$RUNNER_TEMP/repo-response.json" \
+            -w "%{http_code}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TEST_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$TEST_REPO")
+
+          echo "GitHub API HTTP status: $HTTP_STATUS"
+
+          if [ "$HTTP_STATUS" = "200" ]; then
+            jq '{
+              full_name,
+              private,
+              permissions
+            }' "$RUNNER_TEMP/repo-response.json"
+          else
+            echo "GitHub rejected or could not find the repository."
+            jq '{message, documentation_url}' \
+              "$RUNNER_TEMP/repo-response.json"
+            exit 1
+          fi
+
 
       - name: Checkout private project
         uses: actions/checkout@v4
