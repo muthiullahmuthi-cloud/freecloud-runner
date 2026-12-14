@@ -35,8 +35,8 @@ jobs:
       - name: Checkout private project
         uses: actions/checkout@v4
         with:
-          repository: ${{ secrets.PROJECT_REPO }}
-          token: ${{ secrets.PROJECT_REPO_TOKEN }}
+          repository: ${{ secrets.FC_PROJECT_REPO }}
+          token: ${{ secrets.FC_PROJECT_REPO_TOKEN }}
           ref: ${{ inputs.project_branch }}
           path: project
           persist-credentials: false
@@ -84,7 +84,7 @@ jobs:
       - name: Run MiniMax OpenCode
         working-directory: project
         env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.FC_NVIDIA_API_KEY }}
           TASK: ${{ inputs.task }}
         run: |
           opencode run \
